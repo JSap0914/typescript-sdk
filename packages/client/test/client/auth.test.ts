@@ -2005,6 +2005,33 @@ describe('OAuth Authorization', () => {
             expect(body.get('redirect_uri')).toBe('http://localhost:3000/callback');
             expect(body.get('resource')).toBe('https://api.example.com/mcp-server');
         });
+
+        it('requests identity encoding for token exchange responses', async () => {
+            mockFetch.mockImplementationOnce(async (_url: string | URL, options?: RequestInit) => {
+                const headers = new Headers(options?.headers);
+                if (headers.get('Accept-Encoding') !== 'identity') {
+                    return {
+                        ok: true,
+                        status: 200,
+                        json: async () => {
+                            throw new SyntaxError('Unexpected token from raw gzip bytes');
+                        }
+                    };
+                }
+
+                return Response.json(validTokens);
+            });
+
+            const tokens = await exchangeAuthorization('https://auth.example.com', {
+                clientInformation: validClientInfo,
+                authorizationCode: 'code123',
+                codeVerifier: 'verifier123',
+                redirectUri: 'http://localhost:3000/callback'
+            });
+
+            expect(tokens).toEqual(validTokens);
+        });
+
         it('exchanges code for tokens with auth', async () => {
             mockFetch.mockResolvedValueOnce({
                 ok: true,
@@ -2322,12 +2349,38 @@ describe('OAuth Authorization', () => {
             expect(clientInfo).toEqual(validClientInfo);
             expect(mockFetch).toHaveBeenCalledWith(
                 expect.objectContaining({ href: 'https://auth.example.com/register' }),
-                expect.objectContaining({ method: 'POST', headers: { 'Content-Type': 'application/json' } })
+                expect.objectContaining({
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept-Encoding': 'identity' }
+                })
             );
             expect(lastRegisterBody()).toMatchObject({
                 redirect_uris: ['http://localhost:3000/callback'],
                 client_name: 'Test Client'
             });
+        });
+
+        it('requests identity encoding for dynamic registration responses', async () => {
+            mockFetch.mockImplementationOnce(async (_url: string | URL, options?: RequestInit) => {
+                const headers = new Headers(options?.headers);
+                if (headers.get('Accept-Encoding') !== 'identity') {
+                    return {
+                        ok: true,
+                        status: 200,
+                        json: async () => {
+                            throw new SyntaxError('Unexpected token from raw gzip bytes');
+                        }
+                    };
+                }
+
+                return Response.json(validClientInfo);
+            });
+
+            const clientInfo = await registerClient('https://auth.example.com', {
+                clientMetadata: validClientMetadata
+            });
+
+            expect(clientInfo).toEqual(validClientInfo);
         });
 
         it('includes scope in registration body when provided, overriding clientMetadata.scope', async () => {
@@ -2355,7 +2408,10 @@ describe('OAuth Authorization', () => {
             expect(clientInfo).toEqual(expectedClientInfo);
             expect(mockFetch).toHaveBeenCalledWith(
                 expect.objectContaining({ href: 'https://auth.example.com/register' }),
-                expect.objectContaining({ method: 'POST', headers: { 'Content-Type': 'application/json' } })
+                expect.objectContaining({
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept-Encoding': 'identity' }
+                })
             );
             expect(lastRegisterBody()).toMatchObject({ ...validClientMetadata, scope: 'openid profile' });
         });
@@ -4761,14 +4817,24 @@ describe('OAuth Authorization', () => {
                     return { client_name: 't', redirect_uris: ['http://localhost:3000/callback'] };
                 },
                 clientInformation: () => stored.info,
-                saveClientInformation: i => void (stored.info = i),
+                saveClientInformation: i => {
+                    stored.info = i;
+                },
                 tokens: () => stored.tokens,
-                saveTokens: t => void (stored.tokens = t),
-                redirectToAuthorization: u => void redirected.push(u),
-                saveCodeVerifier: v => void (verifier = v),
+                saveTokens: t => {
+                    stored.tokens = t;
+                },
+                redirectToAuthorization: u => {
+                    redirected.push(u);
+                },
+                saveCodeVerifier: v => {
+                    verifier = v;
+                },
                 codeVerifier: () => verifier ?? 'v',
                 ...(withDiscoveryState && {
-                    saveDiscoveryState: (s: OAuthDiscoveryState) => void (discovery = s),
+                    saveDiscoveryState: (s: OAuthDiscoveryState) => {
+                        discovery = s;
+                    },
                     discoveryState: () => discovery,
                     invalidateCredentials: (s: string) => {
                         if (s === 'client' || s === 'all') stored.info = undefined;

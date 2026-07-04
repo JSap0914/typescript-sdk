@@ -2042,6 +2042,7 @@ export async function executeTokenRequest(
 
     const headers = new Headers({
         'Content-Type': 'application/x-www-form-urlencoded',
+        'Accept-Encoding': 'identity',
         Accept: 'application/json'
     });
 
@@ -2333,7 +2334,8 @@ export async function registerClient(
     const response = await (fetchFn ?? fetch)(registrationUrl, {
         method: 'POST',
         headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'Accept-Encoding': 'identity'
         },
         body: JSON.stringify(submittedMetadata)
     });
